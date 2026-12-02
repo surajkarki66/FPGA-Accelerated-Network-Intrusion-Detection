@@ -35,10 +35,11 @@ class UnswBundle:
 
 
 def _label_encode_objects(df: pd.DataFrame) -> pd.DataFrame:
-    """Encode categorical (object) columns with independent LabelEncoders."""
+    """Encode categorical (non-numeric) columns with independent LabelEncoders."""
     out = df.copy()
     for col in out.columns:
-        if out[col].dtype == object:
+        # pandas >= 3 stores text as a dedicated string dtype, not `object`
+        if not pd.api.types.is_numeric_dtype(out[col]):
             out[col] = LabelEncoder().fit_transform(out[col].astype(str))
     return out
 
@@ -150,12 +151,16 @@ def load_unsw(
         X_test=X_test,
         y_test=y_test,
         feature_names=feats,
-        scaler_mean=scaler.mean_.astype(np.float32),
-        scaler_scale=scaler.scale_.astype(np.float32),
+        scaler_mean=scaler.mean_.astype(np.float64),  # full precision: exported for on-board preprocessing
+        scaler_scale=scaler.scale_.astype(np.float64),
     )
 
 
-def hw_normalize(x: np.ndarray, clip: float = 3.0) -> np.ndarray:
+# Standardized features are clipped to ±HW_CLIP before scaling into [-1, 1].
+HW_CLIP = 3.0
+
+
+def hw_normalize(x: np.ndarray, clip: float = HW_CLIP) -> np.ndarray:
     """Clip standardized features and scale into [-1, 1] for INT8 Q1.7 (8-bit signed fixed-point format).
     Q1.7: Typically means 1 integer bit and 7 fractional bits.
     step_size = 2^-7"""

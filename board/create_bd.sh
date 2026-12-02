@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create Vivado project + FNN block design (PS + SmartConnect + fpga_top).
+# Create Vivado project + FNN block design (PS + AXI DMA + fpga_top).
 # Re-packages IP first unless SKIP_PACKAGE=1.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,6 +19,6 @@ fi
 
 echo "Creating BD project → $VIVADO_XPR"
 vivado -mode batch -source "$ROOT/board/create_bd.tcl" \
-  -tclargs "$VIVADO_PROJ" "$IP_REPO" "$BOARD_PART" "$FPGA_PART" "$FNN_BASE_ADDR" "fnn_bd"
+  -tclargs "$VIVADO_PROJ" "$IP_REPO" "$FPGA_PART" "fnn_bd"
 echo "OK: $VIVADO_XPR"
 echo "Next: board/build_bitstream.sh"

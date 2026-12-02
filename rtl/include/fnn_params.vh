@@ -61,13 +61,4 @@
 `define FNN_W_BASE_7   0
 `define FNN_B_BASE_7   0
 
-// Hardware control registers: the addresses of registers used for communication between PS and PL.
-`define FNN_REG_CTRL    8'h00 // Control commands, such as starting the accelerator
-`define FNN_REG_STATUS  8'h04 // Indicates whether the accelerator is busy or finished
-`define FNN_REG_FEAT_W  8'h08 // Feature/input-related configuration
-`define FNN_REG_ADDR    8'h0C // Address selection for data access
-`define FNN_REG_DATA    8'h10 // Data register for reading or writing
-`define FNN_REG_PRED    8'h14 // Prediction result
-`define FNN_REG_CYCLES  8'h18 // Number of execution cycles
-
 `endif // This closes the conditional block.

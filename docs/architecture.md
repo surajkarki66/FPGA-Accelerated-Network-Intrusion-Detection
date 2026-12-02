@@ -204,8 +204,8 @@ flowchart LR
 | Region              | Modules                                                                                                                   | Role                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `rtl/accel/`      | `fnn_top`, `layer_controller`, `shared_mac_engine`, `mac_unit`, `act_mem`, `weight_mem`, `relu`, `argmax` | Inference datapath and scheduler             |
-| `rtl/peripheral/` | `fpga_top`, `axi4lite_slave`                                                                                          | Board-facing AXI4-Lite wrapper               |
-| `rtl/include/`    | `fnn_params.vh`                                                                                                         | Auto-generated geometry and register offsets |
+| `rtl/peripheral/` | `fpga_top`, `axis_fnn_adapter`                                                                                        | Board-facing AXI-Stream wrapper              |
+| `rtl/include/`    | `fnn_params.vh`                                                                                                         | Auto-generated geometry and ROM depths       |
 
 
 ### 6.2 Accelerator Architecture
@@ -238,7 +238,7 @@ flowchart TB
  end
  PRED(["<b>Prediction Output</b>"])
 
- HOST -- "AXI4 Lite" --> CTRL
+ HOST -- "AXI DMA / AXI-Stream" --> CTRL
  CTRL -- "final decision" --> PRED
 
  classDef host fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#ffffff;
@@ -387,8 +387,7 @@ stateDiagram-v2
 
 ## 8. Host interface (summary)
 
-The on-chip control and status interface is an **AXI4-Lite** slave with 32-bit address and data ports. Register decode uses address bits `[7:0]`;
-upper bits select the memory-mapped window assigned in the SoC address map. The host loads features via `ADDR`/`DATA`, pulses `CTRL`, polls `STATUS`, and reads `PRED` (and optionally `CYCLES`). The complete map and programming sequence appear in [`host.md`](host.md).
+An **AXI DMA** streams samples from DDR into `fpga_top` over a 32-bit **AXI-Stream** (12 bytes per sample: 10 INT8 features + 2 padding bytes). `axis_fnn_adapter` loads them into activation memory and starts the core. It streams back one 32-bit word per sample: `{cycles[23:0], pred[7:0]}`. One DMA transfer of N samples returns N result words. `TLAST` marks the end. On the board, PYNQ drives the DMA. Formats and an example are in [`host.md`](host.md).
 
 ## 9. Board integration
 
@@ -396,7 +395,7 @@ Recommended bring-up order:
 
 1. `make train && make deploy` (see [`software.md`](software.md))
 2. `make golden && make sim` (see [`simulation.md`](simulation.md))
-3. ZCU104 bitstream → SD → `make board-run` ([`zcu104_bringup.md`](zcu104_bringup.md))
-4. MMIO programming sequence ([`host.md`](host.md))
+3. PYNQ-Z1 overlay (`fnn.bit` + `fnn.hwh`) → on-board bench ([`pynq_z1_bringup.md`](pynq_z1_bringup.md))
+4. DMA / stream programming ([`host.md`](host.md))
 
 General synthesis remarks: [`synthesis.md`](synthesis.md).

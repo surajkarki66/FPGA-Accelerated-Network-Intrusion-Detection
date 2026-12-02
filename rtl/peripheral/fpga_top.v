@@ -1,4 +1,6 @@
-// Board-agnostic top: FNN + AXI slave.
+// Board-agnostic top: FNN core behind an AXI-Stream interface.
+// Connect s_axis to an AXI DMA MM2S channel and m_axis to its S2MM channel
+
 `timescale 1ns / 1ps
 `include "fnn_params.vh"
 
@@ -6,38 +8,27 @@ module fpga_top (
     input  wire        clk,
     input  wire        rst_n,
 
-    // AXI4-Lite (32-bit addr for Zynq PS; slave decodes [7:0])
-    input  wire [31:0] AWADDR,
-    input  wire        AWVALID,
-    output wire        AWREADY,
-    input  wire [31:0] WDATA,
-    input  wire [3:0]  WSTRB,
-    input  wire        WVALID,
-    output wire        WREADY,
-    output wire [1:0]  BRESP,
-    output wire        BVALID,
-    input  wire        BREADY,
-    input  wire [31:0] ARADDR,
-    input  wire        ARVALID,
-    output wire        ARREADY,
-    output wire [31:0] RDATA,
-    output wire [1:0]  RRESP,
-    output wire        RVALID,
-    input  wire        RREADY,
+    // AXI-Stream in: packed int8 features (from AXI DMA MM2S)
+    input  wire [31:0] s_axis_tdata,
+    input  wire        s_axis_tvalid,
+    output wire        s_axis_tready,
+    input  wire        s_axis_tlast,
 
-    // Optional debug
-    output wire        dbg_busy,
-    output wire        dbg_done,
-    output wire [7:0]  dbg_pred
+    // AXI-Stream out: {cycles[23:0], pred[7:0]} per sample (to AXI DMA S2MM)
+    output wire [31:0] m_axis_tdata,
+    output wire        m_axis_tvalid,
+    input  wire        m_axis_tready,
+    output wire        m_axis_tlast
 );
 
-    wire        start, busy, done;
+    wire        start, done;
+    wire        busy;                                    // not used by the stream path
+    wire signed [`FNN_OUTPUT_DIM*`FNN_DATA_W-1:0] scores; // raw scores, not exported
     wire [31:0] cycles;
     wire        feat_we;
     wire [`FNN_ACT_ADDR_W-1:0] feat_addr;
     wire signed [`FNN_DATA_W-1:0] feat_wdata;
     wire [7:0]  pred;
-    wire signed [`FNN_OUTPUT_DIM*`FNN_DATA_W-1:0] scores;
 
     fnn_top u_fnn (
         .clk(clk), .rst_n(rst_n),
@@ -46,20 +37,15 @@ module fpga_top (
         .pred(pred), .scores_flat(scores)
     );
 
-    axi4lite_slave u_axi (
-        .ACLK(clk), .ARESETN(rst_n),
-        .AWADDR(AWADDR), .AWVALID(AWVALID), .AWREADY(AWREADY),
-        .WDATA(WDATA), .WSTRB(WSTRB), .WVALID(WVALID), .WREADY(WREADY),
-        .BRESP(BRESP), .BVALID(BVALID), .BREADY(BREADY),
-        .ARADDR(ARADDR), .ARVALID(ARVALID), .ARREADY(ARREADY),
-        .RDATA(RDATA), .RRESP(RRESP), .RVALID(RVALID), .RREADY(RREADY),
-        .fnn_start(start), .fnn_busy(busy), .fnn_done(done), .fnn_cycles(cycles),
-        .feat_we(feat_we), .feat_addr(feat_addr), .feat_wdata(feat_wdata),
-        .pred(pred), .scores_flat(scores)
+    axis_fnn_adapter u_axis (
+        .clk(clk), .rst_n(rst_n),
+        .s_axis_tdata(s_axis_tdata), .s_axis_tvalid(s_axis_tvalid),
+        .s_axis_tready(s_axis_tready), .s_axis_tlast(s_axis_tlast),
+        .m_axis_tdata(m_axis_tdata), .m_axis_tvalid(m_axis_tvalid),
+        .m_axis_tready(m_axis_tready), .m_axis_tlast(m_axis_tlast),
+        .fnn_start(start), .fnn_done(done),
+        .fnn_cycles(cycles), .fnn_pred(pred),
+        .feat_we(feat_we), .feat_addr(feat_addr), .feat_wdata(feat_wdata)
     );
-
-    assign dbg_busy = busy;
-    assign dbg_done = done;
-    assign dbg_pred = pred;
 
 endmodule

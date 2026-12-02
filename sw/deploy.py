@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +12,7 @@ import torch
 
 from model.checkpoint import load_checkpoint
 from model.config import ARTIFACTS_DIR, GENERATED_DIR
-from model.data_unsw import load_unsw, to_q17
+from model.data_unsw import HW_CLIP, load_unsw, to_q17
 from model.export_weights import export_quant_tensors, write_params_vh
 from model.quantize import quantize_model, sw_int_forward
 
@@ -73,6 +74,18 @@ def main() -> None:
 
     write_params_vh(cfg)
     print(f"Wrote params VH for {cfg.layer_sizes}")
+
+    # Raw-feature → Q1.7 transform, for on-board inference (board/fnn_pynq_infer.py)
+    pre = {
+        "features": list(data.feature_names),
+        "mean": [float(v) for v in data.scaler_mean],
+        "scale": [float(v) for v in data.scaler_scale],
+        "clip": HW_CLIP,
+        "frac_bits": cfg.frac_bits,
+        "classes": ["normal", "attack"] if cfg.binary else None,
+    }
+    (out / "preprocess.json").write_text(json.dumps(pre, indent=2) + "\n", encoding="utf-8")
+    print(f"Preprocessing params → {out / 'preprocess.json'}")
 
 
 if __name__ == "__main__":

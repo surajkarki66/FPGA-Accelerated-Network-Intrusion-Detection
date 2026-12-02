@@ -85,7 +85,7 @@ def render_params_vh(cfg: ModelConfig) -> str:
     """
     Build the text of verilog header (rtl/include/fnn_params.vh) from ModelConfig.
 
-    Includes bit-widths, layer sizes, weight/bias base addresses, and MMIO map.
+    Includes bit-widths, layer sizes, and weight/bias base addresses.
     Unused layer slots are filled with zeros up to max_layers.
     Every define carries an explanatory comment; numbers inside comments are
     derived from cfg so they stay correct for any topology.
@@ -155,17 +155,7 @@ def render_params_vh(cfg: ModelConfig) -> str:
             f"`define FNN_B_BASE_{i}   {bb}{b_cmt}",
         ]
 
-    # MMIO map: fixed register addresses for the AXI host.
     lines += [
-        "",
-        "// Hardware control registers: the addresses of registers used for communication between PS and PL.",
-        "`define FNN_REG_CTRL    8'h00 // Control commands, such as starting the accelerator",
-        "`define FNN_REG_STATUS  8'h04 // Indicates whether the accelerator is busy or finished",
-        "`define FNN_REG_FEAT_W  8'h08 // Feature/input-related configuration",
-        "`define FNN_REG_ADDR    8'h0C // Address selection for data access",
-        "`define FNN_REG_DATA    8'h10 // Data register for reading or writing",
-        "`define FNN_REG_PRED    8'h14 // Prediction result",
-        "`define FNN_REG_CYCLES  8'h18 // Number of execution cycles",
         "",
         "`endif // This closes the conditional block.",
         "",

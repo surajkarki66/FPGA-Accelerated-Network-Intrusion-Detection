@@ -22,14 +22,15 @@ make sim             # Generate golden vectors and run RTL simulation
 
 ## 2. Compilation flow
 
-[`scripts/sim.sh`](../scripts/sim.sh) executes two independent elaborations:
+[`scripts/sim.sh`](../scripts/sim.sh) executes three independent elaborations:
 
 | Order | Testbench             | Design under test                             | Include paths                    |
 | ----- | --------------------- | --------------------------------------------- | -------------------------------- |
 | 1     | `sim/tb_mac_unit.v` | `rtl/accel/mac_unit.v`                      | `rtl/include`                  |
 | 2     | `sim/tb_fnn_top.v`  | All of `rtl/accel/*.v` listed in the script | `rtl/include`, repository root |
+| 3     | `sim/tb_axis_fnn.v` | `fpga_top` (accel + `axis_fnn_adapter`)     | `rtl/include`, repository root |
 
-Host MMIO behaviour is therefore verified on hardware. Both benches use a `#5` half-period clock, i.e. a **10 ns** period (**100 MHz**). This frequency is a simulation convenience chosen to match the recommended programmable-logic clock in the ZCU104.
+`tb_axis_fnn` checks the board-facing AXI-Stream path: it streams every golden sample into `fpga_top` in batches of 7. It inserts random `TVALID` gaps and random `TREADY` back-pressure. It checks every prediction against `expected.mem`, checks that `TLAST` comes on the last result of each batch, and checks that the padding bytes are ignored. All benches use a `#5` half-period clock, i.e. a **10 ns** period (**100 MHz**). This frequency is a simulation convenience chosen to match the recommended programmable-logic clock on the PYNQ-Z1.
 
 ## 3. Unit test: `tb_mac_unit`
 

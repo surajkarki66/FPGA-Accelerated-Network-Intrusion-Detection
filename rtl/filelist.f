@@ -8,5 +8,5 @@ rtl/accel/weight_mem.v
 rtl/accel/shared_mac_engine.v
 rtl/accel/layer_controller.v
 rtl/accel/fnn_top.v
-rtl/peripheral/axi4lite_slave.v
+rtl/peripheral/axis_fnn_adapter.v
 rtl/peripheral/fpga_top.v

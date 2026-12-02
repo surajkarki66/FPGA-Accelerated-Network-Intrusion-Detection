@@ -3,6 +3,9 @@
 `timescale 1ns / 1ps
 `include "fnn_params.vh"
 
+// use_dsp: map the multiply-accumulate onto DSP48 slices. In LUTs the
+// a*w + acc (+ bias) path misses 100 MHz on Zynq-7000 (-1 speed grade).
+(* use_dsp = "yes" *)
 module mac_unit #(
     parameter DATA_W    = `FNN_DATA_W,
     parameter ACC_W     = `FNN_ACC_W,

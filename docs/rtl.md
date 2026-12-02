@@ -3,7 +3,7 @@
 ## 1. Overview
 
 Synthesisable Verilog for the fully connected neural-network (FNN) inference
-accelerator and its AXI4-Lite board wrapper. Geometry and memory depths come
+accelerator and its AXI-Stream board wrapper. Geometry and memory depths come
 from the auto-generated header `rtl/include/fnn_params.vh`
 
 ## 2. Directory structure
@@ -11,8 +11,8 @@ from the auto-generated header `rtl/include/fnn_params.vh`
 | Path                | Purpose                                                             |
 | ------------------- | ------------------------------------------------------------------- |
 | `rtl/accel/`      | Datapath: memories, MAC engine, layer scheduler, `fnn_top`        |
-| `rtl/peripheral/` | Host integration: `axi4lite_slave`, `fpga_top`                  |
-| `rtl/include/`    | `fnn_params.vh`: widths, layer geometry, ROM depths, MMIO offsets |
+| `rtl/peripheral/` | Host integration: `axis_fnn_adapter`, `fpga_top`                |
+| `rtl/include/`    | `fnn_params.vh`: widths, layer geometry, ROM depths               |
 | `rtl/filelist.f`  | Ordered file list (paths relative to repository root)               |
 
 ### 2.1 Accelerator modules (`accel/`)
@@ -91,210 +91,57 @@ Note: If both addresses point to the same location, the RTL code reads the old v
 
 ### 2.2 Peripheral modules (`peripheral/`)
 
-| File                 | Function                                                   |
-| -------------------- | ---------------------------------------------------------- |
-| `axi4lite_slave.v`   | AXI4-Lite MMIO, feature write, start/status/pred/cycles    |
-| `fpga_top.v`         | Instantiates `fnn_top` + AXI slave and optional debug ports|
+| File                   | Function                                                                 |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `axis_fnn_adapter.v`   | AXI-Stream front end: unpacks feature beats, starts the core, returns results |
+| `fpga_top.v`           | Board top: `fnn_top` + `axis_fnn_adapter`, exposes `s_axis` / `m_axis`  |
 
+All data moves through an AXI DMA (see [host.md](host.md)): the DMA reads features from DDR and streams them in on `s_axis`, and writes the results it receives on `m_axis` back to DDR.
 
-#### 2.2.1 axi4lite_slave.v
-- AXI4-Lite is a lightweight memory-mapped communication protocol used to connect hardware peripherals and processors.
-- The AXI4-Lite slave acts as a bridge between software running on the ARM processor and hardware running inside the FPGA.
-- It allows the processor to control the neural network accelerator using memory-mapped registers.
-- Input features must be transferred from the ARM processor to the FPGA before inference can begin.
-- The ARM processor used Memory-Mapped I/O (MMIO) to transfer.
-- In MMIO, we assign specific addresses to hardware registers. The processor can access these registers using normal memory read and write operations.
+#### 2.2.1 axis_fnn_adapter.v
 
-AXI4-Lite has five independent communication channels:
+AXI-Stream is a point-to-point protocol with no addresses. A beat is
+transferred on every clock edge where both `TVALID` (sender has data) and
+`TREADY` (receiver can take it) are high. `TLAST` marks the last beat of a
+packet.
 
-| Channel | Signal prefix | Direction from master to slave | Purpose |
+| Port group | Signals | Direction | Purpose |
 |---|---|---|---|
-| Write Address | AW | Yes | Specifies the address to write |
-| Write Data | W | Yes | Carries the data to write |
-| Write Response | B | No | Reports the write transaction result |
-| Read Address | AR | Yes | Specifies the address to read |
-| Read Data | R | No | Returns the requested data |
+| `s_axis` | `tdata[31:0]`, `tvalid`, `tready`, `tlast` | in (from DMA MM2S) | Packed INT8 features |
+| `m_axis` | `tdata[31:0]`, `tvalid`, `tready`, `tlast` | out (to DMA S2MM) | One result word per sample |
 
-For example,
-| Register | Address offset | Access | Purpose |
-|---|---:|---|---|
-| CTRL | `0x00` | Write | Start inference |
-| STATUS | `0x04` | Read | Read busy/done |
-| PRED | `0x08` | Read | Read predicted class |
-| CYCLES | `0x0C` | Read | Read execution cycles |
-| ADDR | `0x10` | Write | Select feature/score index |
-| DATA | `0x14` | Read/Write | Write features or read scores |
+**Input format.** Each sample is `ceil(IN_DIM/4)` 32-bit beats. For
+`IN_DIM = 10` that is 3 beats (12 bytes). Feature *i* is byte `i % 4` of beat
+`i / 4` (little-endian). Bytes 10 and 11 are padding and are ignored.
 
-`Why AXI4 Slave ?`
-- The neural network accelerator does not understand C instructions or software commands.
-- It understands hardware signals such as: start, feat_we, feat_addr, feat_wdata
-- The ARM processor, on the other hand, communicates through AXI transactions.
-- Therefore, we need a component that translates between these two worlds.
-- The AXI slave performs three major jobs:
-    1. Receives input features from the processor.
-    2. Starts and monitors neural network inference.
-    3. Returns prediction results and performance information.
+**Output format.** One beat per sample: `[7:0]` = predicted class,
+`[31:8]` = inference cycle count (saturates at 2^24 − 1).
 
-#### Understanding the AXI write transaction
-Remember that AXI4-Lite has separate write-address and write-data channels.
-These are:
-- AW: Write Address.
-- W: Write Data.
-- B: Write Response.
+**FSM.**
 
-An important detail is that the write address and write data can arrive independently.
+| State | Action |
+|---|---|
+| `S_RECV`  | `s_axis_tready = 1`; latch one input beat (and its `TLAST`) |
+| `S_WRITE` | Write the beat's bytes into activation memory, one per cycle (`feat_we/addr/wdata`). After the last feature, go to `S_START`; otherwise fetch the next beat |
+| `S_START` | Pulse `start` to `fnn_top` |
+| `S_RUN`   | Wait for `done`; latch `{cycles, pred}` |
+| `S_SEND`  | Hold the result on `m_axis` until `m_axis_tready`; then accept the next sample |
 
-For example, 
-| Clock cycle | AWVALID | WVALID | What happens |
-|---|---:|---:|---|
-| 1 | 1 | 0 | Address arrives |
-| 2 | 0 | 1 | Data arrives |
-| 3 | 0 | 0 | Slave commits the write |
-| 4 | 0 | 0 | Slave returns write response |
+`TLAST` handling: if any input beat of a sample carried `TLAST`, that sample's
+result is sent with `TLAST`. The DMA MM2S raises `TLAST` at the end of each
+transfer, so one transfer of N samples gives exactly one S2MM packet of N
+results. The S2MM channel needs this to complete.
 
-The slave must remember the address while waiting for the data, or remember the data while waiting for the address.
-
-#### Understanding the AXI read transaction
-A read transaction uses two channels:
-- AR: Read Address.
-- R: Read Data.
-The sequence is simpler:
-````mermaid
-%%{init: {'theme': 'base', 'themeVariables': { 'actorBkg': '#1e293b', 'actorTextColor': '#f8fafc', 'actorBorder': '#38bdf8', 'signalColor': '#334155', 'signalTextColor': '#0f172a', 'labelBoxBkgColor': '#f1f5f9', 'labelBoxBorderColor': '#cbd5e1', 'labelTextColor': '#0f172a', 'noteBkgColor': '#e0f2fe', 'noteTextColor': '#0c4a6e', 'noteBorderColor': '#38bdf8'}}}%%
-sequenceDiagram
-    autonumber
-    participant ARM as ARM Processor<br/>(AXI Master)
-    participant AXI as AXI Slave<br/>(FNN Accelerator)
-
-    rect rgb(241, 245, 249)
-        Note over ARM, AXI: Read Address Channel (AR)
-        ARM->>+AXI: ARADDR (Read Address)
-        ARM->>AXI: ARVALID (Address Valid)
-        AXI-->>-ARM: ARREADY (Address Ready)
-    end
-
-    rect rgb(240, 253, 244)
-        Note over ARM, AXI: Read Data Channel (R)
-        AXI-->>+ARM: RDATA (Read Data)
-        AXI-->>ARM: RVALID (Data Valid)
-        ARM->>-AXI: RREADY (Data Ready)
-    end
-````
-- The processor requests an address, and the slave returns the corresponding register value.
-
-````mermaid
-%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#1e293b', 'primaryTextColor': '#f8fafc', 'primaryBorderColor': '#38bdf8', 'lineColor': '#64748b', 'secondaryColor': '#0f172a', 'tertiaryColor': '#1e293b'}}}%%
-flowchart TB
-    subgraph PS["Processing System (PS)"]
-        direction TB
-        App["<b>Application</b>"]
-        ARM["<b>Zynq ARM Processor</b><br/><i>Memory-Mapped I/O Driver</i>"]
-        
-        App --> ARM
-    end
-
-    subgraph PL["Programmable Logic (PL)"]
-        direction TB
-        AXI{{"<b>axi4lite_slave</b><br/><i>Register File & Bus Interface</i>"}}
-
-        subgraph Signals["Control & Data Registers"]
-            direction LR
-            Start(["<b>Start</b><br/><i>Trigger Pulse</i>"])
-            Feat[/"<b>Feature Write</b><br/><i>INT8 Inputs</i>"/]
-            Read(["<b>Read Results</b><br/><i>Status & Output Regs</i>"])
-        end
-
-        subgraph Top["<b>fnn_top</b> <i>(Accelerator Core)</i>"]
-            direction LR
-            ActRAM[("<b>Activation RAM</b><br/><i>Ping-Pong Buffer</i>")]
-            Ctrl["<b>Layer Control</b><br/><i>FSM & Scheduling</i>"]
-            MAC["<b>Shared MAC</b><br/><i>Parallel PEs</i>"]
-            Post["<b>ReLU / Argmax</b><br/><i>Post-Processing</i>"]
-        end
-
-        Out[/"<b>Hardware Outputs</b>"/]
-
-        %% Internal PL Connections
-        AXI --> Start
-        AXI --> Feat
-        Read --> AXI
-
-        Start --> Top
-        Feat --> Top
-        Top --> Read
-        Top --> Out
-    end
-
-    %% PS to PL Bus
-    ARM == "AXI4-Lite Bus" ==> AXI
-
-    %% Styling
-    classDef sw fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#ffffff;
-    classDef bus fill:#334155,stroke:#cbd5e1,stroke-width:2px,color:#ffffff;
-    classDef reg fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#ffffff;
-    classDef core fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ffffff;
-    classDef output fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#ffffff;
-
-    class App,ARM sw;
-    class AXI bus;
-    class Start,Feat,Read reg;
-    class ActRAM,Ctrl,MAC,Post core;
-    class Out output;
-
-    style PS fill:#f8fafc,stroke:#cbd5e1,stroke-width:2px,color:#0f172a
-    style PL fill:#f8fafc,stroke:#94a3b8,stroke-width:2px,color:#0f172a
-    style Signals fill:#eef2ff,stroke:#c7d2fe,stroke-width:1px,color:#1e1b4b
-    style Top fill:#ecfdf5,stroke:#6ee7b7,stroke-width:2px,color:#064e3b
-````
-
-
+Back-pressure: `s_axis_tready` is low while a sample is being loaded, computed
+or waiting on `m_axis`, so the DMA simply stalls. Samples are processed one at a
+time: the load overhead is about 3 beats + 10 write cycles per sample, against
+about 484 compute cycles.
 
 #### 2.2.2 fpga_top.v
-- It is the top-level integration module of the FPGA-based neural network accelerator.
-- In Verilog, a top module is the main entry point of your hardware design.
-- It connects the different modules and exposes the signals that communicate with external hardware.
-- Think of it as the main circuit board that connects all the components.
 
-````mermaid
-%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#1e293b', 'primaryTextColor': '#f8fafc', 'primaryBorderColor': '#38bdf8', 'lineColor': '#64748b', 'secondaryColor': '#0f172a', 'tertiaryColor': '#1e293b'}}}%%
-flowchart TB
-    subgraph PL["Programmable Logic (PL)"]
-        direction TB
-        
-        subgraph Top["<b>FPGA Top Module</b> (<code>fpga_top</code>)"]
-            direction TB
-            
-            subgraph Core["Compute Core"]
-                direction TB
-                FNN["<b>fnn_top</b><br/><i>Top-Level Wrapper</i>"]
-                Accel{{"<b>Neural Network Accelerator</b><br/><i>FNN Inference Datapath</i>"}}
-                FNN --> Accel
-            end
-
-            AXI[["<b>axi4lite_slave</b><br/><i>AXI4-Lite Bus & Register Interface</i>"]]
-        end
-    end
-
-    PS(["<b>Processing System</b><br/><i>ARM CPU</i>"])
-
-    %% Connections
-    Accel <--> AXI
-    AXI <== "AXI4-Lite Bus" ==> PS
-
-    %% Styling
-    classDef fnn fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ffffff;
-    classDef axi fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#ffffff;
-    classDef ps fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#ffffff;
-
-    class FNN,Accel fnn;
-    class AXI axi;
-    class PS ps;
-
-    style PL fill:#f8fafc,stroke:#94a3b8,stroke-width:2px,color:#0f172a
-    style Top fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#0f172a
-    style Core fill:#ecfdf5,stroke:#6ee7b7,stroke-width:1px,color:#064e3b
-````
-
+The top level of the packaged IP (`user.org:user:fpga_top:1.0`). It connects
+`axis_fnn_adapter` to `fnn_top` and exposes only `clk`, `rst_n`, `s_axis` and
+`m_axis`. It has no memory-mapped interface.
 
 ### 2.3 Generated parameters (`include/fnn_params.vh`)
 

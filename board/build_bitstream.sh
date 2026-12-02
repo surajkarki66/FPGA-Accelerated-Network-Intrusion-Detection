@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"  # clears Vivado IP cache so RTL edits take effect
 # shellcheck disable=SC1091
 source "$ROOT/board/lib.sh"
-load_config
+load_config_vivado
 need_cmd vivado
 
 echo "Building bitstream → $BITSTREAM"
@@ -14,7 +14,7 @@ old_mtime=0
 
 vivado -mode batch -source "$ROOT/board/build_bitstream.tcl" \
   -tclargs "$VIVADO_XPR" \
-           "$ROOT/rtl/peripheral/axi4lite_slave.v" \
+           "$ROOT" \
            "$BITSTREAM"
 rc=$?
 if [[ $rc -ne 0 ]]; then
@@ -31,3 +31,4 @@ if [[ "$new_mtime" -le "$old_mtime" ]]; then
   exit 1
 fi
 echo "OK: $BITSTREAM"
+echo "OK: ${BITSTREAM%.bit}.hwh"

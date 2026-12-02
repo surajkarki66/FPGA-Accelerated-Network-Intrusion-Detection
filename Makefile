@@ -1,5 +1,5 @@
 .PHONY: golden sim lint lint-py format test train train-deeper eval deploy hooks ci-smoke \
-	board-package board-bd board-bitstream board-boot board-pack board-run
+	board-package board-bd board-bitstream board-pack
 
 golden:
 	PYTHONPATH=sw python3 sw/generate_test_vectors.py
@@ -45,7 +45,7 @@ eval:
 deploy:
 	PYTHONPATH=sw python3 sw/deploy.py
 
-# --- ZCU104 board
+# --- PYNQ-Z1 board
 board-package:
 	./board/package_fpga_top.sh
 
@@ -55,11 +55,5 @@ board-bd:
 board-bitstream:
 	./board/build_bitstream.sh
 
-board-boot:
-	./board/build_boot.sh
-
 board-pack: golden
 	python3 board/pack_golden.py
-
-board-run: board-pack
-	./board/run_on_board.sh

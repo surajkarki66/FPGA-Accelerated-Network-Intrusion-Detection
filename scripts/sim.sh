@@ -25,4 +25,9 @@ echo "== tb_fnn_top =="
 iverilog -g2012 $INC -I . -o sim/tb_fnn_top.vvp sim/tb_fnn_top.v "${RTL_ACCEL[@]}"
 vvp sim/tb_fnn_top.vvp
 
+echo "== tb_axis_fnn (fpga_top AXI-Stream path) =="
+iverilog -g2012 $INC -I . -o sim/tb_axis_fnn.vvp sim/tb_axis_fnn.v "${RTL_ACCEL[@]}" \
+  rtl/peripheral/axis_fnn_adapter.v rtl/peripheral/fpga_top.v
+vvp sim/tb_axis_fnn.vvp
+
 echo "All sims OK"

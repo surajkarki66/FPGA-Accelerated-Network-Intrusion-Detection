@@ -19,25 +19,11 @@ load_config_vivado() {
   _source_board_config
   : "${VIVADO_PROJ:?}"
   : "${VIVADO_XPR:=$VIVADO_PROJ/$(basename "$VIVADO_PROJ").xpr}"
-  : "${BITSTREAM:=$VIVADO_PROJ/fnn_bd_wrapper.bit}"
+  : "${BITSTREAM:=$VIVADO_PROJ/fnn.bit}"
   : "${IP_REPO:=$REPO_ROOT/board/out/ip_repo}"
-  : "${BOARD_PART:=xilinx.com:zcu104:part0:1.1}"
-  : "${FPGA_PART:=xczu7ev-ffvc1156-2-e}"
-  : "${FNN_BASE_ADDR:=0x400000000}"
-  : "${PL_CLK_MHZ:=100}"
+  : "${FPGA_PART:=xc7z020clg400-1}"  # PYNQ-Z1
   OUT_DIR="${OUT_DIR:-$REPO_ROOT/board/out}"
   mkdir -p "$OUT_DIR"
-}
-
-# Full board flow (bitstream rebuild, flash, SSH bench).
-load_config() {
-  load_config_vivado
-  : "${FW_DIR:?}"
-  : "${WIC_IMG:?}"
-  : "${SD_DEV:?}"
-  : "${BOARD_HOST:?}"
-  : "${BOARD_USER:=root}"
-  : "${BOARD_PASS:=fnn}"
 }
 
 need_cmd() {
@@ -45,20 +31,4 @@ need_cmd() {
     echo "ERROR: required command not found: $1" >&2
     exit 1
   }
-}
-
-ssh_board() {
-  need_cmd sshpass
-  sshpass -p "$BOARD_PASS" ssh \
-    -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null \
-    "${BOARD_USER}@${BOARD_HOST}" "$@"
-}
-
-scp_board() {
-  need_cmd sshpass
-  sshpass -p "$BOARD_PASS" scp \
-    -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null \
-    "$@"
 }

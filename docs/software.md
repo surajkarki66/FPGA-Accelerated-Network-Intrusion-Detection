@@ -53,7 +53,8 @@ CSV paths are configured in `config.py`
 - `weights/generated/weights.mem`: concatenated layer weights;
 - `weights/generated/biases.mem`: concatenated biases;
 - `weights/generated/export_meta.txt`: layer sizes and metadata;
-- `rtl/include/fnn_params.vh`: widths, bases, register offsets.
+- `rtl/include/fnn_params.vh`: widths, layer geometry, ROM bases.
+- `weights/generated/preprocess.json`: selected feature order, StandardScaler mean/scale, clip and Q1.7 format, used by `board/fnn_pynq_infer.py` to turn raw feature values into accelerator inputs on the board.
 
 Memories are sized **exactly** (`FNN_W_DEPTH`, `FNN_B_DEPTH`); there is no spare headroom for a larger net without re-export.
 
