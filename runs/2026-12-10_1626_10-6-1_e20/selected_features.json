@@ -1,0 +1,20 @@
+{
+  "features": [
+    "sbytes",
+    "rate",
+    "sttl",
+    "dload",
+    "dinpkt",
+    "synack",
+    "smean",
+    "dmean",
+    "ct_state_ttl",
+    "ct_srv_dst"
+  ],
+  "n_features": 10,
+  "n_samples": 175341,
+  "rfe_on": "full_train",
+  "rfe_n_estimators": 32,
+  "rfe_max_depth": 12,
+  "rfe_step": 0.2
+}

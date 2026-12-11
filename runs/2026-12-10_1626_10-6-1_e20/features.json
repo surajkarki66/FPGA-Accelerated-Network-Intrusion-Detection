@@ -1,0 +1,14 @@
+{
+  "features": [
+    "sbytes",
+    "rate",
+    "sttl",
+    "dload",
+    "dinpkt",
+    "synack",
+    "smean",
+    "dmean",
+    "ct_state_ttl",
+    "ct_srv_dst"
+  ]
+}

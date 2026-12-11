@@ -1,0 +1,7 @@
+layer_sizes=[10, 6, 1]
+num_fc=2
+binary=1
+frac_bits=7
+weight_bytes=66
+bias_bytes=7
+weight_scales=[0.0078125, 0.0078125]

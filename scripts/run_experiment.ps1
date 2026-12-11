@@ -57,6 +57,8 @@ if (-not (Test-Path $py)) {
 }
 $env:PYTHONPATH = "sw"
 $env:PYTHONUNBUFFERED = "1"   # Ausgabe live anzeigen statt am Ende
+$env:PYTHONIOENCODING = "utf-8" # sonst Absturz bei Sonderzeichen (z.B. Pfeil in deploy.py), wenn die Ausgabe umgeleitet wird
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 # Lauf-Ordner anlegen, z.B. runs\2026-12-09_1430_10-6-1_e40
 $layersStr  = (($Layers -join ",") -replace "\s", "")
